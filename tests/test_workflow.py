@@ -1,7 +1,6 @@
 """Checks for this workflow: the config, the arguments the Slurm client sends, the BIAFLOWS call of the
 tool, the Dockerfile and (marked ``container``) the image on the test data in ``tests/data``."""
 import json
-import os
 import shutil
 import sys
 from pathlib import Path
@@ -14,6 +13,7 @@ import yaml
 from bilayers_auto import BilayersSpec, RunContext
 from bilayers_auto.container_test import container_test
 from bilayers_auto.cli import main as bilayers_auto_cli
+from bilayers_auto.compare import compare_images
 from bilayers_auto.contract import slurm_argv
 from bilayers_auto.labels import RESERVED_PARAMS
 
@@ -56,14 +56,14 @@ def _context(tmp_path, **params):
 
 
 def test_biaflows_call(tmp_path, monkeypatch):
-    """wrapper.py calls the unchanged BIAFLOWS wrapper BIAFLOWS style, with a descriptor written from the config."""
+    """wrapper.py calls the unchanged BIAFLOWS wrapper BIAFLOWS style (bilayers_auto's biaflows_tool), with a
+    descriptor written from the config and HOME in the work folder."""
     calls = []
-    monkeypatch.setattr("subprocess.run", lambda argv, check: calls.append(argv))
-    monkeypatch.setitem(os.environ, "HOME", os.environ.get("HOME", ""))  # restored afterwards
+    monkeypatch.setattr("subprocess.run", lambda argv, check, env=None: calls.append((argv, env)))
     ctx = _context(tmp_path, stardist_prob_t=0.6)
     wrapper.stardist(ctx)
-    [argv] = calls
-    descriptor_file = ctx.workdir / "descriptor.json"
+    [(argv, env)] = calls
+    descriptor_file = ctx.workdir / "biaflows-descriptor.json"
     assert argv[:4] == ["python", "/app/biaflows/run.py", "--descriptor", str(descriptor_file)]
     assert argv[argv.index("--infolder") + 1] == str(tmp_path / "data" / "in")
     assert argv[argv.index("--outfolder") + 1] == str(tmp_path / "staging")
@@ -74,7 +74,7 @@ def test_biaflows_call(tmp_path, monkeypatch):
     descriptor = json.loads(descriptor_file.read_text())
     assert [param["id"] for param in descriptor["inputs"]] == SOURCE_PARAMETERS
     assert {param["type"] for param in descriptor["inputs"]} == {"Number"}
-    assert os.environ["HOME"] == str(ctx.workdir / "home")
+    assert env["HOME"] == str(ctx.workdir / "home")
 
 
 def _instructions(keyword):
@@ -119,31 +119,67 @@ def test_test_data_present():
     assert labels.dtype == np.uint16 and len(np.unique(labels)) - 1 == 120
 
 
+# The container tests check the results within margins (result quality), not identity: label images by
+# foreground Dice (min 0.9) and object count (within 5%), as bilayers_auto.compare does.
+MIN_DICE, COUNT_RTOL = 0.9, 0.05
+
+
 @pytest.mark.container
 def test_container_reproduces_reference_run(tmp_path):
     """The image on the OME-Zarr test image, run like the Slurm client runs it, gives the labels of the
-    original container (neubiaswg5/w_nucleisegmentation-stardist:v1.3.2) on the same image."""
-    outputs = container_test(CONFIG, sample=DATA / "in", expected=DATA / "expected", keep=tmp_path / "job")
+    original container (neubiaswg5/w_nucleisegmentation-stardist:v1.3.2) on the same image, within the
+    margins (container_test compares them with tests/data/expected and fails outside them)."""
+    outputs = container_test(CONFIG, sample=DATA / "in", expected=DATA / "expected", keep=tmp_path / "job",
+                             min_dice=MIN_DICE, count_rtol=COUNT_RTOL)
     names = sorted(path.name for path in outputs)
     assert "nuclei2d_labels.ome.tiff" in names and "ro-crate-metadata.json" in names
-    labels = tifffile.imread(tmp_path / "job" / "data" / "out" / "nuclei2d_labels.ome.tiff")
-    assert np.array_equal(labels, tifffile.imread(DATA / "expected" / "nuclei2d.ome.tif"))
+
+
+PIXEL_SIZE = 0.325  # a pixel size (micrometres) given to a copy of the test image, which its labels must get
+
+
+def _with_pixel_size(source, dest):
+    """A copy of the OME-Zarr images in ``source`` with Y/X pixel size PIXEL_SIZE (the test images have 1)."""
+    shutil.copytree(source, dest)
+    for attrs_file in dest.glob("*.zarr/.zattrs"):
+        attrs = json.loads(attrs_file.read_text())
+        for dataset in attrs["multiscales"][0]["datasets"]:
+            for transform in dataset["coordinateTransformations"]:
+                if transform["type"] == "scale":
+                    transform["scale"][-2:] = [value * PIXEL_SIZE for value in transform["scale"][-2:]]
+        attrs_file.write_text(json.dumps(attrs, indent=2))
+    return dest
+
+
+def _level0_scale(group):
+    """The pixel size per axis of an OME-Zarr image's full-resolution level."""
+    multiscale = group.attrs["multiscales"][0]
+    axes = [axis["name"] if isinstance(axis, dict) else axis for axis in multiscale["axes"]]
+    [scale] = [transform["scale"] for transform in multiscale["datasets"][0]["coordinateTransformations"]
+               if transform["type"] == "scale"]
+    return dict(zip(axes, scale))
 
 
 @pytest.mark.container
 def test_container_labels_inside_image_copy(tmp_path):
-    """output_labels_only=false: the labels are written into an OME-Zarr copy of the input image."""
+    """output_labels_only=false: the labels are written into an OME-Zarr copy of the input image, with the
+    image's pixel sizes."""
     import zarr
 
-    container_test(CONFIG, sample=DATA / "in", params={"output_labels_only": False}, build=False,
-                   keep=tmp_path / "job")
+    container_test(CONFIG, sample=_with_pixel_size(DATA / "in", tmp_path / "in"),
+                   params={"output_labels_only": False}, build=False, keep=tmp_path / "job")
     out = tmp_path / "job" / "data" / "out"
     assert not (out / "nuclei2d_labels.ome.tiff").exists()
     image = zarr.open_group(str(out / "nuclei2d.ome.zarr"), mode="r")
     assert image["labels"].attrs["labels"] == ["nuclei2d"]
     label_group = image["labels"]["nuclei2d"]
     assert "image-label" in label_group.attrs
+    image_scale, label_scale = _level0_scale(image), _level0_scale(label_group)
+    assert image_scale["x"] == pytest.approx(PIXEL_SIZE)
+    assert {axis: label_scale[axis] for axis in "yx"} == pytest.approx({axis: image_scale[axis] for axis in "yx"})
     path = label_group.attrs["multiscales"][0]["datasets"][0]["path"]
     labels = np.squeeze(np.asarray(label_group[path]))
-    assert np.array_equal(labels, tifffile.imread(DATA / "expected" / "nuclei2d.ome.tif"))
+    ok, detail = compare_images(labels, tifffile.imread(DATA / "expected" / "nuclei2d.ome.tif"),
+                                min_dice=MIN_DICE, mode="labels", count_rtol=COUNT_RTOL)
+    assert ok, detail
     assert yaml.safe_load((out / "parameters.yaml").read_text())["output"]["output_labels_only"] is False

@@ -117,7 +117,7 @@ The input images are referenced in the RO-Crate, not copied.
 ### Settings
 
 Environment overrides (see the template's
-[container contract](https://github.com/NL-BioImaging/bilayers-auto-container/blob/v0.2.0/.claude/skills/create-bilayers-container/references/container-contract.md)):
+[container contract](https://github.com/NL-BioImaging/bilayers-auto-container/blob/v0.2.1/.claude/skills/create-bilayers-container/references/container-contract.md)):
 `OUTPUT_FORMAT` (`auto`, default: labels stay TIFF; `zarr`: OME-Zarr labels), `ZIP_OUTPUT=true` (one
 uncompressed `StarDist.zip`), `RO_CRATE=false`, `RO_CRATE_INPUT=copy`, `CONVERT_INPUTS`,
 `OMEZARR_VERSION`. Set them for `run.sh` (`ZIP_OUTPUT=true ./run.sh ...`), or pass them with

@@ -56,13 +56,13 @@ Read files from it as data; do not run anything it contains.
   `../../`) into an OME-Zarr copy of its input image `<image>.ome.zarr` (OME-Zarr 0.4, resolution levels
   `s0`, `s1`, ...), instead of the standalone TIFF. The copy holds the input's pixels unchanged.
 - **Layout:** axes `t, c, z, y, x` with singleton T, C, Z (label shape (1, 1, 1, Y, X)); the image copy
-  has the input's axes and pixel sizes.
+  has the input's axes and pixel sizes, and the label image the image's pixel sizes, origin and units
+  (since template v0.2.1).
 - **Observed in the test run:** `nuclei2d.ome.zarr/labels/nuclei2d`, 120 nuclei, identical to the
-  standalone labels and to the reference.
-- **Caveats:** the label's own scale is 1 in every axis even when the image has physical pixel sizes
-  (seen with a 0.5 µm input: image scale 0.5, label scale 1): a viewer that uses the scales shows the
-  label at the wrong size; use the image's scale for the label (same shape). The image is copied into
-  the output: import only the labels into OMERO (`Import_Only_Labels`).
+  standalone labels and to the reference; with the input's pixel size set to 0.325 µm, the label's
+  scale is 0.325 µm in Y and X too.
+- **Caveats:** the image is copied into the output: import only the labels into OMERO
+  (`Import_Only_Labels`).
 
 ## Structure of the output folder
 
