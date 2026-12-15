@@ -50,13 +50,13 @@ the reference is noted as information only.
 |---|---|---|---|
 | `pytest -m container` / `bilayers-auto container-test` | OME-Zarr (converted to OME-TIFF) | defaults | Dice 1.000, 120/120 nuclei (margin ± 6); also pixel-identical to the reference |
 | same, `output_labels_only=false` | OME-Zarr, pixel size set to 0.325 µm | defaults | labels in `nuclei2d.ome.zarr/labels/nuclei2d` (NGFF `image-label`) with the image's scale (0.325 µm Y/X, template v0.2.1), Dice 1.000, 120/120; also pixel-identical |
-| `run.sh` | TIFF | defaults | Dice 1.000, 120/120, pixel-identical |
+| `run.sh` | TIFF (v0.2.0), OME-Zarr (v0.2.1) | defaults | Dice 1.000, 120/120, pixel-identical |
 | `run.sh` vs a second reference run | OME-Zarr | `prob_t 0.7, nms_t 0.3, perc 2/99` | Dice 1.000, 113/113, pixel-identical |
 | `run.sh --params params.yaml`, `OUTPUT_FORMAT=zarr` | OME-Zarr | README example / defaults | ran; OME-Zarr labels identical to the reference |
 | Read-only root, user 12345, `HOME=/nonexistent` (as Singularity) | OME-Zarr | defaults | ran, same outputs |
 
-The first three and the last were re-run with template v0.2.1 (the others with v0.2.0, whose tool
-call was the same).
+The first three and the last were run again with template v0.2.1 (the others only with v0.2.0, whose
+tool call was the same).
 
 ## Template update v0.2.1
 
