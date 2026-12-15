@@ -1,0 +1,135 @@
+# Bilayers spec of this workflow; the Slurm client reads it directly from the repository (at a release tag).
+# StarDist 2D nuclei segmentation (StarDist 0.5.0, TensorFlow 1.15, the 2D_versatile_fluo and
+# 2D_versatile_he pre-trained models), from the BIAFLOWS workflow
+# https://github.com/Neubias-WG5/W_NucleiSegmentation-Stardist (v1.3.2). Its wrapper (biaflows/run.py)
+# runs unchanged; wrapper.py calls it BIAFLOWS style (--infolder --outfolder --gtfolder --local -nmc).
+# The wrapper reads 2D TIFF (imageio), so OME-Zarr from the Slurm client is converted to TIFF for it.
+citations:
+  - name: "StarDist"
+    doi: "https://doi.org/10.1007/978-3-030-00934-2_30"
+    license: "BSD-3-Clause"
+    description: "Nuclei segmentation with star-convex polygons (Schmidt, Weigert, Broaddus and Myers, MICCAI 2018): a U-Net predicts per-pixel object probabilities and star-convex polygon distances, followed by non-maximum suppression. Run with the 2D_versatile_fluo (fluorescence) or 2D_versatile_he (H&E) pre-trained model."
+  - name: "BIAFLOWS workflow W_NucleiSegmentation-Stardist v1.3.2"
+    doi: "https://doi.org/10.1016/j.patter.2020.100040"
+    license: "Apache-2.0"
+    description: "NEUBIAS/BIAFLOWS workflow wrapping StarDist for nuclei segmentation (Rubens et al., BIAFLOWS, Patterns 2020); picks the fluorescence model for grayscale images and the H&E model for RGB images."
+
+docker_image:
+  org: cellularimagingcf
+  name: bilayers_stardist
+  tag: "v1.0.0"
+  platform: "linux/amd64"
+
+algorithm_folder_name: "StarDist"
+
+exec_function:
+  name: "generate_cli_command"
+  # the tool inside the container (the BIAFLOWS wrapper); the container entrypoint (wrapper.py) calls it
+  # BIAFLOWS style, with a descriptor.json for its parameters written from this config at run time
+  cli_command: "python /app/biaflows/run.py"
+  hidden_args:
+
+inputs:
+  - name: infolder
+    type: image
+    label: "Input images"
+    description: "Folder of 2D images, one per file: single-channel (fluorescence model) or RGB (H&E model when the colour channels differ)"
+    cli_tag: "--infolder"
+    cli_order: 1
+    default: "directory"
+    optional: False
+    format:
+      - tiff
+    folder_name: "/data/in"
+    file_count: multiple
+    unique_string:
+      - "*"
+    section_id: "inputs"
+    mode: "beginner"
+    subtype:
+      - grayscale
+      - color
+    depth: False
+    timepoints: False
+    tiled: False
+    pyramidal: False
+
+outputs:
+  - name: outfolder
+    type: image
+    label: "Nuclei label images"
+    description: "One uint16 label image per input image: 0 = background, 1..n = the segmented nuclei"
+    cli_tag: "--outfolder"
+    cli_order: 2
+    default: "directory"
+    optional: False
+    format:
+      - tiff
+    folder_name: "/data/out"
+    file_count: multiple
+    unique_string:
+      - "*"
+    section_id: "outputs"
+    mode: "beginner"
+    subtype:
+      - label
+    depth: False
+    timepoints: False
+    tiled: False
+    pyramidal: False
+
+parameters:
+  - name: stardist_prob_t
+    type: float
+    label: "Probability threshold"
+    description: "Object probability threshold in [0.0, 1.0]: higher values give fewer segmented nuclei, but avoid false positives"
+    default: 0.5
+    cli_tag: "--stardist_prob_t"
+    cli_order: 10
+    optional: False
+    section_id: "stardist"
+    mode: "beginner"
+  - name: stardist_nms_t
+    type: float
+    label: "Overlap threshold (non-maximum suppression)"
+    description: "Overlap threshold in [0.0, 1.0]: higher values allow segmented nuclei to overlap more"
+    default: 0.5
+    cli_tag: "--stardist_nms_t"
+    cli_order: 11
+    optional: False
+    section_id: "stardist"
+    mode: "beginner"
+  - name: stardist_norm_perc_low
+    type: float
+    label: "Normalization percentile low"
+    description: "Lower intensity percentile in [0, 100] mapped to 0 before prediction"
+    default: 1.0
+    cli_tag: "--stardist_norm_perc_low"
+    cli_order: 12
+    optional: False
+    section_id: "stardist"
+    mode: "advanced"
+  - name: stardist_norm_perc_high
+    type: float
+    label: "Normalization percentile high"
+    description: "Upper intensity percentile in [0, 100] mapped to 1 before prediction"
+    default: 99.8
+    cli_tag: "--stardist_norm_perc_high"
+    cli_order: 13
+    optional: False
+    section_id: "stardist"
+    mode: "advanced"
+  - name: output_labels_only
+    type: checkbox
+    label: Output labels only
+    description: Write only the label images (on), or write each into an OME-Zarr copy of its input
+      image, as NGFF labels (off; the image is copied into the output, so import only the labels).
+    default: true
+    append_value: false
+    cli_tag: --output_labels_only
+    cli_order: 20
+    section_id: output
+    mode: advanced
+    optional: false
+
+display_only:
